@@ -22,6 +22,7 @@ import { JwtPayload } from 'jsonwebtoken'
 import { IUser } from '../../user/user.interface'
 import { dispatchEmail, dispatchNotification } from '../../../../helpers/appEvents'
 import { DeviceTokenServices } from '../../devicetoken/devicetoken.service'
+import { DeviceToken } from '../../devicetoken/devicetoken.model'
 import { logger } from '../../../../shared/logger'
 import { closeRequestsForCreatedAccount } from '../../accessrequest/accessrequest.hooks'
 
@@ -539,14 +540,53 @@ const deleteAccount = async (user: JwtPayload, password:string) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Please provide a valid password to delete your account.')
   }
 
-  const deletedData = await User.findByIdAndUpdate(authId, {
-    $set: { status: USER_STATUS.DELETED },
-  })
+  // Real deletion, not deactivation (App Store 5.1.1(v)): personal data is
+  // erased and the login can never work again. The row itself is kept,
+  // anonymized, because the employer's records (time sessions, leave,
+  // payroll) reference it and the company must keep those.
+  const unusablePassword = await bcrypt.hash(cryptoToken(), Number(config.bcrypt_salt_rounds) || 10)
+  await User.updateOne(
+    { _id: authId },
+    {
+      $set: {
+        status: USER_STATUS.DELETED,
+        name: 'Deleted user',
+        email: `deleted-${authId}@deleted.alphatrack.invalid`,
+        password: unusablePassword,
+        verified: false,
+        authentication: {
+          restrictionLeftAt: null,
+          resetPassword: false,
+          wrongLoginAttempts: 0,
+          oneTimeCode: null,
+          latestRequestAt: null,
+          expiresAt: null,
+          requestCount: 0,
+          authType: null,
+        },
+      },
+      $unset: {
+        phone: 1,
+        profile: 1,
+        address: 1,
+        designation: 1,
+        location: 1,
+        appId: 1,
+        deviceToken: 1,
+      },
+    },
+  )
+
+  // A deleted account must stop receiving push on every device it signed in on.
+  try {
+    await DeviceToken.deleteMany({ user: authId })
+  } catch (error) {
+    logger.error('Failed to remove device tokens on account deletion:', error)
+  }
 
   return {
     status: StatusCodes.OK,
     message: 'Account deleted successfully.',
-    deletedData,
   }
 }
 
