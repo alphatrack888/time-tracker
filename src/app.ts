@@ -9,8 +9,18 @@ import cookieParser from 'cookie-parser'
 import globalErrorHandler from './app/middleware/globalErrorHandler'
 import passport from './app/modules/auth/passport.auth/config/passport'
 import { SubscriptionController } from './app/modules/subscription/subscription.controller'
+import config from './config'
 
 const app = express()
+
+// Behind Caddy every request arrives from the proxy's address, so without
+// this req.ip is the same for all clients and per-IP rate limits throttle
+// everyone together. Only enable it when a proxy really is in front (set
+// TRUST_PROXY=1 there): otherwise clients could spoof X-Forwarded-For.
+if (config.trust_proxy) {
+  const hops = Number(config.trust_proxy)
+  app.set('trust proxy', Number.isInteger(hops) ? hops : config.trust_proxy)
+}
 
 //morgan
 app.use(Morgan.successHandler)
