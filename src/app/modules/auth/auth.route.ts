@@ -7,6 +7,7 @@ import { AuthValidations } from './auth.validation'
 import { USER_ROLES } from '../../../enum/user'
 import auth from '../../middleware/auth'
 import { fileAndBodyProcessorUsingDiskStorage } from '../../middleware/processReqBody'
+import rateLimitMiddleware from '../../middleware/rateLimitter'
 
 const router = express.Router()
 
@@ -94,6 +95,14 @@ router.delete(
   auth(USER_ROLES.ADMIN, USER_ROLES.EMPLOYEES, USER_ROLES.COMPANY, USER_ROLES.SUPER_ADMIN),
   validateRequest(AuthValidations.deleteAccount),
   CustomAuthController.deleteAccount,
+)
+// Public account deletion for the web page stores link to (Google Play
+// requires one). Rate limited: it checks passwords.
+router.post(
+  '/delete-account/public',
+  rateLimitMiddleware(10, 15 * 60 * 1000, 'delete-account:public'),
+  validateRequest(AuthValidations.deleteAccountPublicZodSchema),
+  CustomAuthController.deleteAccountWithCredentials,
 )
 router.post('/refresh-token', validateRequest(AuthValidations.refreshTokenZodSchema), CustomAuthController.getRefreshToken)
 

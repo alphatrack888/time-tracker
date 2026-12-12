@@ -22,6 +22,7 @@ import { JwtPayload } from 'jsonwebtoken'
 import { IUser } from '../../user/user.interface'
 import { dispatchEmail, dispatchNotification } from '../../../../helpers/appEvents'
 import { DeviceTokenServices } from '../../devicetoken/devicetoken.service'
+import { DeviceToken } from '../../devicetoken/devicetoken.model'
 import { logger } from '../../../../shared/logger'
 import { closeRequestsForCreatedAccount } from '../../accessrequest/accessrequest.hooks'
 
@@ -514,6 +515,57 @@ const resendOtpToPhoneOrEmail = async (
   }
 }
 
+/**
+ * Real deletion, not deactivation (App Store 5.1.1(v), Google Play account
+ * deletion policy). Shared by in-app deletion and the public web page.
+ */
+const eraseAccount = async (authId: string) => {
+  // Personal data is
+  // erased and the login can never work again. The row itself is kept,
+  // anonymized, because the employer's records (time sessions, leave,
+  // payroll) reference it and the company must keep those.
+  const unusablePassword = await bcrypt.hash(cryptoToken(), Number(config.bcrypt_salt_rounds) || 10)
+  await User.updateOne(
+    { _id: authId },
+    {
+      $set: {
+        status: USER_STATUS.DELETED,
+        name: 'Deleted user',
+        email: `deleted-${authId}@deleted.alphatrack.invalid`,
+        password: unusablePassword,
+        verified: false,
+        authentication: {
+          restrictionLeftAt: null,
+          resetPassword: false,
+          wrongLoginAttempts: 0,
+          oneTimeCode: null,
+          latestRequestAt: null,
+          expiresAt: null,
+          requestCount: 0,
+          authType: null,
+        },
+      },
+      $unset: {
+        phone: 1,
+        profile: 1,
+        address: 1,
+        designation: 1,
+        location: 1,
+        appId: 1,
+        deviceToken: 1,
+      },
+    },
+  )
+
+  // A deleted account must stop receiving push on every device it signed in on.
+  try {
+    await DeviceToken.deleteMany({ user: authId })
+  } catch (error) {
+    logger.error('Failed to remove device tokens on account deletion:', error)
+  }
+
+}
+
 const deleteAccount = async (user: JwtPayload, password:string) => {
   const { authId } = user
   const isUserExist = await User.findById(authId).select('+password')
@@ -539,15 +591,47 @@ const deleteAccount = async (user: JwtPayload, password:string) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Please provide a valid password to delete your account.')
   }
 
-  const deletedData = await User.findByIdAndUpdate(authId, {
-    $set: { status: USER_STATUS.DELETED },
-  })
+  await eraseAccount(authId)
 
   return {
     status: StatusCodes.OK,
     message: 'Account deleted successfully.',
-    deletedData,
   }
+}
+
+/**
+ * Public account deletion (web page linked from Google Play / App Store):
+ * the person proves ownership with email + password instead of a session.
+ * Only employee accounts; companies are deleted through support because
+ * their employees and records depend on them.
+ * Same message for unknown email and wrong password, so the page can't be
+ * used to find out which emails have accounts.
+ */
+const deleteAccountWithCredentials = async (email: string, password: string) => {
+  const invalid = new ApiError(
+    StatusCodes.BAD_REQUEST,
+    'Email or password is incorrect.',
+    'DELETE_ACCOUNT_INVALID_CREDENTIALS',
+  )
+  const user = await User.findOne({
+    email: email.toLowerCase().trim(),
+    status: { $in: [USER_STATUS.ACTIVE, USER_STATUS.RESTRICTED] },
+  }).select('+password')
+  if (!user || !user.password) throw invalid
+
+  const isPasswordMatched = await bcrypt.compare(password, user.password)
+  if (!isPasswordMatched) throw invalid
+
+  if (user.role !== USER_ROLES.EMPLOYEES) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      'Company and admin accounts cannot be deleted here. Please contact AlphaTrack support.',
+      'DELETE_ACCOUNT_NOT_EMPLOYEE',
+    )
+  }
+
+  await eraseAccount(user._id.toString())
+  return { message: 'Account deleted successfully.' }
 }
 
 const resendOtp = async (email:string, authType:'createAccount' | 'resetPassword') => {
@@ -660,6 +744,7 @@ export const CustomAuthServices = {
   socialLogin,
   resendOtpToPhoneOrEmail,
   deleteAccount,
+  deleteAccountWithCredentials,
   resendOtp,
   changePassword,
   createUser,
