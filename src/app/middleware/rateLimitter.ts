@@ -42,4 +42,4 @@ const rateLimitMiddleware = (maxRequests: number, windowMs: number, scope?: stri
   };
 };
 
-export default rateLimitMiddleware;
+export default rateLimitMiddleware;

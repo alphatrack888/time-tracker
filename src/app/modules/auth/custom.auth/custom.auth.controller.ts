@@ -147,6 +147,16 @@ const deleteAccount = catchAsync(async (req: Request, res: Response) => {
   })
 })
 
+const deleteAccountWithCredentials = catchAsync(async (req: Request, res: Response) => {
+  const { email, password } = req.body
+  const result = await CustomAuthServices.deleteAccountWithCredentials(email, password)
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Account deleted successfully',
+    data: result,
+  })
+})
 
 const socialLogin = catchAsync(async (req: Request, res: Response) => {
   const { appId, deviceToken } = req.body
@@ -171,6 +181,7 @@ export const CustomAuthController = {
   changePassword,
   createUser,
   deleteAccount,
+  deleteAccountWithCredentials,
   adminLogin,
   socialLogin
 }
