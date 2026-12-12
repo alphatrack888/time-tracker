@@ -23,6 +23,7 @@ import { IUser } from '../../user/user.interface'
 import { dispatchEmail, dispatchNotification } from '../../../../helpers/appEvents'
 import { DeviceTokenServices } from '../../devicetoken/devicetoken.service'
 import { logger } from '../../../../shared/logger'
+import { closeRequestsForCreatedAccount } from '../../accessrequest/accessrequest.hooks'
 
 
 
@@ -84,6 +85,9 @@ const createUser = async (user:JwtPayload,payload: IUser) => {
 
 
   dispatchEmail(createAccount)
+
+  // A pending access request for this email can no longer be approved.
+  await closeRequestsForCreatedAccount(payload.email!)
 
   if (payload.role === USER_ROLES.EMPLOYEES) {
     const newEmployeeId = result._id.toString()

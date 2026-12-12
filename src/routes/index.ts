@@ -17,6 +17,7 @@ import { GalleryRoutes } from '../app/modules/gallery/gallery.route'
 import { TruckRoutes } from '../app/modules/truck/truck.route'
 import { DeviceTokenRoutes } from '../app/modules/devicetoken/devicetoken.route'
 import { NotificationPreferenceRoutes } from '../app/modules/notificationpreferences/notificationpreferences.route'
+import { AccessRequestRoutes } from '../app/modules/accessrequest/accessrequest.route'
 
 
 
@@ -40,7 +41,8 @@ const apiRoutes: { path: string; route: Router }[] = [
   { path: '/gallery', route: GalleryRoutes },
   { path: '/truck', route: TruckRoutes },
   { path: '/devices', route: DeviceTokenRoutes },
-  { path: '/notification-preferences', route: NotificationPreferenceRoutes }]
+  { path: '/notification-preferences', route: NotificationPreferenceRoutes },
+  { path: '/access-requests', route: AccessRequestRoutes }]
 
 apiRoutes.forEach(route => {
   router.use(route.path, route.route)

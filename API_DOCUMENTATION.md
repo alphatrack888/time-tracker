@@ -24,6 +24,7 @@
    - [Notes](#notes)
    - [Payroll](#payroll)
    - [Packages](#packages)
+   - [Employee Access Requests](#employee-access-requests)
 
 ## Overview
 
@@ -1828,12 +1829,120 @@ description: "Image description"
 
 ---
 
+## Employee Access Requests
+
+People without an account (mobile app) ask a company to create an employee account for them. The company is identified by **the email it uses to sign in to the company dashboard**. The requester confirms their own email with a 6-digit code first; only then does the request reach the company, which can approve (creates the account exactly like `POST /auth/signup`), reject, or reject and block the email.
+
+**Rules**
+- One open request per email across all companies. A rejected, expired or cancelled request doesn't count, so the person can request again.
+- A block applies to one company only: the email can't request that company again but can still request others. Companies can unblock.
+- Pending requests expire after 30 days. Unverified drafts are deleted after 24 hours, or replaced when the same email submits again.
+- If an account with the email is created another way (e.g. "Add Employee"), any pending request for it is closed (`cancelled`, `closedReason: "accountCreated"`).
+- Approving does not send an extra email: the new employee gets the usual login-details email and verifies with an OTP on first login.
+
+**Statuses:** `unverified` → `pending` → `processing` (during approval) → `approved`, or `rejected` / `cancelled` / `expired`.
+
+Errors carry an `errorCode` for clients to translate:
+
+| errorCode | HTTP | Meaning |
+|---|---|---|
+| `ACCESS_REQUEST_COMPANY_NOT_FOUND` | 404 | No (non-deleted) company signs in with that email |
+| `ACCESS_REQUEST_ACCOUNT_EXISTS` | 409 | The requester's email already has an account; log in instead |
+| `ACCESS_REQUEST_BLOCKED` | 403 | That company blocked this email |
+| `ACCESS_REQUEST_ALREADY_PENDING` | 409 | This email already has a pending request |
+| `ACCESS_REQUEST_IN_PROGRESS` | 409 | A concurrent submission for this email won the race |
+| `ACCESS_REQUEST_NOT_AWAITING_VERIFICATION` | 404 | No unverified request for this email (submit again) |
+| `ACCESS_REQUEST_OTP_INVALID` | 400 | Wrong code |
+| `ACCESS_REQUEST_OTP_EXPIRED` | 400 | Code older than 10 minutes |
+| `ACCESS_REQUEST_OTP_TOO_MANY_ATTEMPTS` | 429 | 5 wrong attempts; request a new code |
+| `ACCESS_REQUEST_RESEND_COOLDOWN` | 429 | Less than 60 s since the last code |
+| `ACCESS_REQUEST_TOO_MANY_REQUESTS` | 429 | Over 5 submissions or 5 resends per email per hour |
+| `ACCESS_REQUEST_NOT_FOUND` | 404 | Request doesn't exist or belongs to another company |
+| `ACCESS_REQUEST_NOT_PENDING` | 409 | Request was already decided (or is being approved) |
+| `ACCESS_REQUEST_BLOCK_NOT_FOUND` | 404 | Block doesn't exist or belongs to another company |
+
+### Public (no authentication)
+
+#### 1. Submit Request
+**POST** `/access-requests` — rate limited to 20 per hour per IP.
+
+```json
+{
+  "companyEmail": "owner@acme.com",
+  "name": "Jane Doe",
+  "email": "jane@example.com",
+  "phone": "+49 151 1234567",
+  "designation": "Driver",
+  "message": "I start on Monday"
+}
+```
+`designation` (≤100) and `message` (≤500) are optional. Emails a verification code to `email`.
+
+**Response (201):**
+```json
+{ "success": true, "data": { "email": "jane@example.com", "companyName": "Acme", "otpExpiresInSeconds": 600 } }
+```
+
+#### 2. Verify Email
+**POST** `/access-requests/verify` — 30 per 15 minutes per IP.
+```json
+{ "email": "jane@example.com", "otp": "123456" }
+```
+**Response (200):** `{ "data": { "status": "pending", "companyName": "Acme" } }`. The company receives an `accessRequestReceived` notification.
+
+#### 3. Resend Code
+**POST** `/access-requests/resend-otp` — 10 per hour per IP.
+```json
+{ "email": "jane@example.com" }
+```
+
+### Company (requires `COMPANY` role)
+
+#### 4. List Requests
+**GET** `/access-requests?status=pending&page=1&limit=20`
+
+`status`: `pending` (default; includes `processing`), `history` (approved, rejected, cancelled, expired), or a comma-separated list of statuses. `limit` max 100. Sorted newest first; `decidedBy` and `createdUser` are populated.
+
+#### 5. Pending Count
+**GET** `/access-requests/pending-count` → `{ "data": { "count": 3 } }`
+
+#### 6. Approve
+**POST** `/access-requests/:id/approve`
+```json
+{ "password": "Secret123", "name": "Jane Doe", "phone": "+49 151 1234567", "designation": "Driver", "address": "Berlin" }
+```
+Only `password` (≥6) is required; other fields override what the requester entered. Creates the employee under this company. **Response:** `{ "data": { "requestId": "...", "employeeId": "..." } }`
+
+#### 7. Reject (optionally block)
+**POST** `/access-requests/:id/reject`
+```json
+{ "reason": "Optional, emailed to the requester", "block": true }
+```
+The rejection email never mentions a block.
+
+#### 8. Block an Email
+**POST** `/access-requests/blocks`
+```json
+{ "email": "spammer@example.com", "reason": "optional" }
+```
+Idempotent. Also rejects any pending request from that email to this company.
+
+#### 9. List Blocked Emails
+**GET** `/access-requests/blocks?page=1&limit=20`
+
+#### 10. Unblock
+**DELETE** `/access-requests/blocks/:id`
+
+---
+
 ## Rate Limiting
 
 The API implements rate limiting to prevent abuse:
 - **General endpoints**: 100 requests per 15 minutes
 - **Authentication endpoints**: 5 requests per 15 minutes
 - **File upload endpoints**: 10 requests per 15 minutes
+
+Per-IP limits only see real client addresses when `TRUST_PROXY` is set to the number of reverse proxies in front of the API (`1` behind Caddy). Without it every request appears to come from the proxy and all clients share one limit.
 
 ## File Upload Guidelines
 

@@ -13,6 +13,9 @@ export default {
   },
 
   node_env: process.env.NODE_ENV,
+  // Express 'trust proxy' setting: number of reverse-proxy hops in front of
+  // the app (1 behind Caddy). Unset = don't trust X-Forwarded-For.
+  trust_proxy: process.env.TRUST_PROXY,
   port: process.env.PORT,
   bcrypt_salt_rounds: process.env.BCRYPT_SALT_ROUNDS,
   firebase_service_account_base64: process.env.FIREBASE_SERVICE_ACCOUNT_BASE64,
