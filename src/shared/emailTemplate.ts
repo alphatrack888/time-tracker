@@ -256,7 +256,62 @@ const subscriptionCanceled = (values: ISubscriptionCanceled) => {
   return data
 }
 
+// Access-request emails interpolate text typed by people without an account
+// (name, message) and by companies (rejection reason), so escape it.
+const escapeHtml = (value: string | undefined | null): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+const accessRequestOtp = (values: {
+  email: string
+  name: string
+  otp: string
+  companyName: string
+}) => {
+  const name = escapeHtml(values.name)
+  const companyName = escapeHtml(values.companyName)
+  return {
+    to: values.email,
+    subject: 'Confirm your AlphaTrack access request',
+    html: baseLayout(`
+      <h1>Confirm your request</h1>
+      <p>Hello ${name},</p>
+      <p>To send your access request to <span class="highlight">${companyName}</span>, enter this code in the AlphaTrack app:</p>
+      <div class="otp-code">${values.otp}</div>
+      <p>This code will expire in 10 minutes. If you didn't request access, you can safely ignore this email.</p>
+    `, 'Confirm your access request'),
+  }
+}
+
+const accessRequestRejected = (values: {
+  email: string
+  name: string
+  companyName: string
+  reason?: string
+}) => {
+  const name = escapeHtml(values.name)
+  const companyName = escapeHtml(values.companyName)
+  const reason = values.reason ? escapeHtml(values.reason) : ''
+  return {
+    to: values.email,
+    subject: 'Update on your AlphaTrack access request',
+    html: baseLayout(`
+      <h1>Access request declined</h1>
+      <p>Hello ${name},</p>
+      <p><span class="highlight">${companyName}</span> has declined your request for an AlphaTrack account.</p>
+      ${reason ? `<div class="details"><p style="margin: 0;"><strong>Message from the company:</strong> ${reason}</p></div>` : ''}
+      <p>If you think this is a mistake, please contact the company directly.</p>
+    `, 'Access request declined'),
+  }
+}
+
 export const emailTemplate = {
+  accessRequestOtp,
+  accessRequestRejected,
   createAccount,
   resetPassword,
   resendOtp,

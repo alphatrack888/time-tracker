@@ -48,6 +48,7 @@ export type NotificationKind =
   | 'payrollCreated'
   | 'employeeWelcome'
   | 'newEmployeeAddedConfirmation'
+  | 'accessRequestReceived'
   | 'overtimeEmployeeAlert'
   | 'overtimeCompanyAlert'
   | 'forgotClockOut'
@@ -67,6 +68,9 @@ export const KIND_CATEGORY: Record<NotificationKind, NotificationCategory> = {
   payrollCreated: 'payroll',
   employeeWelcome: 'account',
   newEmployeeAddedConfirmation: 'account',
+  // 'account' (mandatory): a company must not be able to silence the only
+  // signal that someone is waiting for an account.
+  accessRequestReceived: 'account',
   overtimeEmployeeAlert: 'overtime',
   overtimeCompanyAlert: 'overtime',
   forgotClockOut: 'attendance',
@@ -265,6 +269,24 @@ const TEMPLATES: Record<NotificationKind, Record<TemplateLanguage, TemplateFn>> 
     ro: ({ employeeName }) => ({
       title: 'Angajat nou adăugat',
       body: `${employeeName} a fost adăugat în compania ta.`,
+    }),
+  },
+  accessRequestReceived: {
+    en: ({ requesterName }) => ({
+      title: 'New access request',
+      body: `${requesterName || 'Someone'} has requested an employee account. Review it in Access Requests.`,
+    }),
+    de: ({ requesterName }) => ({
+      title: 'Neue Zugangsanfrage',
+      body: `${requesterName || 'Jemand'} hat ein Mitarbeiterkonto angefragt. Prüfen Sie die Anfrage unter Zugangsanfragen.`,
+    }),
+    ar: ({ requesterName }) => ({
+      title: 'طلب وصول جديد',
+      body: `طلب ${requesterName || 'شخص ما'} حساب موظف. راجع الطلب في طلبات الوصول.`,
+    }),
+    ro: ({ requesterName }) => ({
+      title: 'Cerere nouă de acces',
+      body: `${requesterName || 'Cineva'} a solicitat un cont de angajat. Verifică cererea în Cereri de acces.`,
     }),
   },
   overtimeEmployeeAlert: {
