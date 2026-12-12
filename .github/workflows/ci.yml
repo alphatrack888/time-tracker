@@ -118,6 +118,8 @@ jobs:
             STRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET }}
             FIREBASE_SERVICE_ACCOUNT_BASE64=${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
             FRONTEND_URL=${{ secrets.FRONTEND_URL }}
+            # Set repo variable TRUST_PROXY=1 only if a reverse proxy (nginx, Cloudflare, load balancer) sits in front of the API.
+            TRUST_PROXY=${{ vars.TRUST_PROXY }}
             EOF
             cd ~/time-tracker-docker
             docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
