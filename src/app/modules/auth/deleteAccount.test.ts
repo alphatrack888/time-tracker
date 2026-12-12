@@ -57,3 +57,54 @@ describe('DELETE /auth/delete-account (App Store 5.1.1(v))', () => {
     expect(await DeviceToken.countDocuments({ user: user._id })).toBe(1)
   })
 })
+
+describe('POST /auth/delete-account/public (web page for store listings)', () => {
+  const makeUser = async (role: string) =>
+    User.create({
+      name: 'Web Delete',
+      email: `webdel-${Date.now()}-${Math.random()}@example.com`,
+      password: 'Password123!',
+      role,
+      verified: false, // never logged in: must still be deletable
+    })
+
+  it('deletes an employee account with the right credentials', async () => {
+    const user = await makeUser(USER_ROLES.EMPLOYEES)
+
+    const res = await request(app)
+      .post('/api/v1/auth/delete-account/public')
+      .send({ email: user.email!.toUpperCase(), password: 'Password123!' })
+
+    expect(res.status).toBe(200)
+    const deleted = await User.findById(user._id).lean()
+    expect(deleted?.status).toBe(USER_STATUS.DELETED)
+    expect(deleted?.email).not.toBe(user.email)
+  })
+
+  it('gives the same answer for a wrong password and an unknown email', async () => {
+    const user = await makeUser(USER_ROLES.EMPLOYEES)
+
+    const wrong = await request(app)
+      .post('/api/v1/auth/delete-account/public')
+      .send({ email: user.email, password: 'nope' })
+    const unknown = await request(app)
+      .post('/api/v1/auth/delete-account/public')
+      .send({ email: 'nobody-here@example.com', password: 'nope' })
+
+    expect(wrong.status).toBe(400)
+    expect(unknown.status).toBe(400)
+    expect(wrong.body.message).toBe(unknown.body.message)
+    expect((await User.findById(user._id))?.status).toBe(USER_STATUS.ACTIVE)
+  })
+
+  it('refuses company accounts', async () => {
+    const company = await makeUser(USER_ROLES.COMPANY)
+
+    const res = await request(app)
+      .post('/api/v1/auth/delete-account/public')
+      .send({ email: company.email, password: 'Password123!' })
+
+    expect(res.status).toBe(403)
+    expect((await User.findById(company._id))?.status).toBe(USER_STATUS.ACTIVE)
+  })
+})

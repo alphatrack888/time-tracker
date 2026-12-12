@@ -515,32 +515,12 @@ const resendOtpToPhoneOrEmail = async (
   }
 }
 
-const deleteAccount = async (user: JwtPayload, password:string) => {
-  const { authId } = user
-  const isUserExist = await User.findById(authId).select('+password')
-  if (!isUserExist) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to delete account. Please try again.')
-  }
-
-
-
-  if (isUserExist.status === USER_STATUS.DELETED) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      'Requested user is already deleted.',
-    )
-  }
-
-  const isPasswordMatched = await bcrypt.compare(
-    password,
-    isUserExist.password,
-  )
-
-  if (!isPasswordMatched) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Please provide a valid password to delete your account.')
-  }
-
-  // Real deletion, not deactivation (App Store 5.1.1(v)): personal data is
+/**
+ * Real deletion, not deactivation (App Store 5.1.1(v), Google Play account
+ * deletion policy). Shared by in-app deletion and the public web page.
+ */
+const eraseAccount = async (authId: string) => {
+  // Personal data is
   // erased and the login can never work again. The row itself is kept,
   // anonymized, because the employer's records (time sessions, leave,
   // payroll) reference it and the company must keep those.
@@ -584,10 +564,74 @@ const deleteAccount = async (user: JwtPayload, password:string) => {
     logger.error('Failed to remove device tokens on account deletion:', error)
   }
 
+}
+
+const deleteAccount = async (user: JwtPayload, password:string) => {
+  const { authId } = user
+  const isUserExist = await User.findById(authId).select('+password')
+  if (!isUserExist) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to delete account. Please try again.')
+  }
+
+
+
+  if (isUserExist.status === USER_STATUS.DELETED) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Requested user is already deleted.',
+    )
+  }
+
+  const isPasswordMatched = await bcrypt.compare(
+    password,
+    isUserExist.password,
+  )
+
+  if (!isPasswordMatched) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Please provide a valid password to delete your account.')
+  }
+
+  await eraseAccount(authId)
+
   return {
     status: StatusCodes.OK,
     message: 'Account deleted successfully.',
   }
+}
+
+/**
+ * Public account deletion (web page linked from Google Play / App Store):
+ * the person proves ownership with email + password instead of a session.
+ * Only employee accounts; companies are deleted through support because
+ * their employees and records depend on them.
+ * Same message for unknown email and wrong password, so the page can't be
+ * used to find out which emails have accounts.
+ */
+const deleteAccountWithCredentials = async (email: string, password: string) => {
+  const invalid = new ApiError(
+    StatusCodes.BAD_REQUEST,
+    'Email or password is incorrect.',
+    'DELETE_ACCOUNT_INVALID_CREDENTIALS',
+  )
+  const user = await User.findOne({
+    email: email.toLowerCase().trim(),
+    status: { $in: [USER_STATUS.ACTIVE, USER_STATUS.RESTRICTED] },
+  }).select('+password')
+  if (!user || !user.password) throw invalid
+
+  const isPasswordMatched = await bcrypt.compare(password, user.password)
+  if (!isPasswordMatched) throw invalid
+
+  if (user.role !== USER_ROLES.EMPLOYEES) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      'Company and admin accounts cannot be deleted here. Please contact AlphaTrack support.',
+      'DELETE_ACCOUNT_NOT_EMPLOYEE',
+    )
+  }
+
+  await eraseAccount(user._id.toString())
+  return { message: 'Account deleted successfully.' }
 }
 
 const resendOtp = async (email:string, authType:'createAccount' | 'resetPassword') => {
@@ -700,6 +744,7 @@ export const CustomAuthServices = {
   socialLogin,
   resendOtpToPhoneOrEmail,
   deleteAccount,
+  deleteAccountWithCredentials,
   resendOtp,
   changePassword,
   createUser,

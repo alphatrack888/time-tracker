@@ -305,6 +305,26 @@ images: [file] (optional)
 }
 ```
 
+**What deletion does:** the account is set to `DELETED` and its personal data is erased: name, email (replaced with a placeholder), phone, profile photo, address, designation, location and push device tokens. Time, leave and project records stay with the company, no longer linked to the person's details. The account can no longer sign in.
+
+### 9a. Delete Account (public, web)
+**POST** `/auth/delete-account/public`
+
+**Description:** Lets an employee delete their account without the app, using email and password. It backs the public page `/delete-account` on the company dashboard, which is the URL to give Google Play. Employees only. Rate limited to 10 requests per 15 minutes per IP.
+
+**Request Body:**
+```json
+{
+  "email": "employee@example.com",
+  "password": "userpassword"
+}
+```
+
+**Errors:**
+- `400` `DELETE_ACCOUNT_INVALID_CREDENTIALS`: wrong password or unknown email (the same message for both)
+- `403` `DELETE_ACCOUNT_NOT_EMPLOYEE`: a company or admin account
+- `429`: too many attempts
+
 ### 10. Refresh Token
 **POST** `/auth/refresh-token`
 
@@ -2040,4 +2060,4 @@ For API support and questions:
 ---
 
 *Last updated: January 2024*
-*API Version: 1.0.0*
+*API Version: 1.0.0*
