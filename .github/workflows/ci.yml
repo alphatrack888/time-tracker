@@ -124,3 +124,7 @@ jobs:
             cd ~/time-tracker-docker
             docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
             docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+            # Free disk: drop images no container uses, keeping the last 7 days for rollback.
+            # Never fails the deploy.
+            docker image prune -af --filter "until=168h" || true
